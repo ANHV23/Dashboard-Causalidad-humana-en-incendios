@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard Interactivo: Incendios Forestales México</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;900&family=Inter:wght@300;400;700&display=swap');
+        
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #020617;
+            color: #f1f5f9;
+            overflow-x: hidden;
+        }
+
+        .title-font { font-family: 'Orbitron', sans-serif; }
+
+        .flame-container {
+            position: fixed;
+            width: 100vw;
+            height: 100vh;
+            pointer-events: none;
+            z-index: 0;
+            overflow: hidden;
+        }
+
+        .flame-svg {
+            position: absolute;
+            opacity: 0.1;
+            filter: blur(2px);
+            animation: flicker 4s infinite alternate;
+        }
+
+        @keyframes flicker {
+            0% { transform: translateY(0) scale(1); opacity: 0.1; }
+            50% { transform: translateY(-20px) scale(1.05); opacity: 0.2; }
+            100% { transform: translateY(-10px) scale(0.95); opacity: 0.15; }
+        }
+
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.7);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            transition: all 0.3s ease;
+        }
+
+        .glass-panel:hover {
+            border-color: rgba(249, 115, 22, 0.3);
+            box-shadow: 0 0 30px rgba(234, 88, 12, 0.1);
+        }
+
+        input[type="range"] {
+            accent-color: #ea580c;
+        }
+
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 4px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: rgba(255, 255, 255, 0.05);
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #ea580c;
+            border-radius: 10px;
+        }
+
+        /* Estilos para el Zoom (Modal) */
+        #zoomModal {
+            display: none;
+            position: fixed;
+            inset: 0;
+            z-index: 100;
+            background: rgba(0, 0, 0, 0.85);
+            backdrop-filter: blur(10px);
+            align-items: center;
+            justify-content: center;
+            animation: fadeIn 0.3s ease-out;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        .zoom-content {
+            transform: scale(0.9);
+            animation: scaleUp 0.3s forwards cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+
+        @keyframes scaleUp {
+            to { transform: scale(1); }
+        }
+
+        .stat-card {
+            cursor: pointer;
+            transition: transform 0.2s ease;
+        }
+        .stat-card:hover {
+            transform: translateY(-5px);
+        }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+
+    <!-- Modal de Zoom -->
+    <div id="zoomModal" onclick="closeZoom()">
+        <div id="modalBorder" class="zoom-content glass-panel p-8 md:p-12 rounded-3xl max-w-2xl w-[90%] border-2 relative" onclick="event.stopPropagation()">
+            <button onclick="closeZoom()" class="absolute top-4 right-4 text-slate-500 hover:text-white transition-colors">
+                <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+            </button>
+            <div id="modalContent">
+                <!-- Se llena dinámicamente -->
+            </div>
+        </div>
+    </div>
+
+    <div class="flame-container">
+        <svg class="flame-svg top-[-50px] left-[-50px] w-96 h-96" viewBox="0 0 24 24" fill="#ea580c"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>
+        <svg class="flame-svg bottom-[-50px] right-[-50px] w-96 h-96 rotate-180" viewBox="0 0 24 24" fill="#ef4444"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>
+    </div>
+
+    <div class="max-w-7xl mx-auto relative z-10">
+        <!-- Header -->
+        <header class="glass-panel p-8 rounded-3xl mb-8 border-t-2 border-orange-500 shadow-2xl">
+            <div class="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-6">
+                <div>
+                    <h1 class="title-font text-3xl md:text-5xl font-black italic tracking-tighter text-white mb-2 leading-none uppercase">
+                        Dashboard <span class="text-orange-500">Forestal</span>
+                    </h1>
+                    <p class="text-slate-400 font-bold tracking-widest text-xs uppercase italic">Análisis de Causalidad y Tipos de Vegetación</p>
+                </div>
+                
+                <div class="bg-black/50 p-4 rounded-2xl border border-white/10 flex flex-col gap-2 w-full lg:w-72">
+                    <label class="text-[10px] font-black uppercase text-orange-500 flex justify-between">
+                        Filtro de Sensibilidad <span>(Menciones mínimas)</span>
+                    </label>
+                    <input type="range" id="dataFilter" min="0" max="500" value="0" class="w-full cursor-pointer">
+                    <div class="flex justify-between text-[10px] font-mono text-slate-500">
+                        <span>MIN</span>
+                        <span id="filterVal">0</span>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main Content -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+            
+            <!-- Columna Causalidad -->
+            <div class="glass-panel p-6 rounded-3xl flex flex-col">
+                <div class="flex justify-between items-center mb-6">
+                    <h3 class="title-font text-lg font-bold text-white flex items-center gap-2 italic uppercase">
+                        <span class="w-2 h-2 bg-orange-500 rounded-full animate-pulse"></span>
+                        Causalidad Humana
+                    </h3>
+                </div>
+                <div class="relative h-64 mb-6">
+                    <canvas id="causalidadChart"></canvas>
+                </div>
+                
+                <div class="border-t border-white/10 pt-6">
+                    <h4 class="text-[10px] font-black uppercase text-slate-500 mb-4 tracking-[0.2em]">Viñetas Descriptivas (Clic para Zoom)</h4>
+                    <div id="viñetasContainer" class="space-y-3 max-h-60 overflow-y-auto pr-2 custom-scrollbar">
+                        <!-- Inyectado por JS -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- Columna Vegetación -->
+            <div class="glass-panel p-6 rounded-3xl flex flex-col">
+                <div class="flex justify-between items-center mb-6">
+                    <h3 class="title-font text-lg font-bold text-white flex items-center gap-2 italic uppercase">
+                        <span class="w-2 h-2 bg-green-500 rounded-full animate-pulse"></span>
+                        Tipos de Vegetación
+                    </h3>
+                </div>
+                <div class="relative h-[500px]">
+                    <canvas id="vegetacionChart"></canvas>
+                </div>
+                <div class="mt-6 p-4 bg-green-500/5 rounded-xl border border-green-500/10 text-center">
+                    <p id="ecoInfo" class="text-xs text-green-200/60 leading-relaxed italic">
+                        Haz clic en una barra para ver detalles del ecosistema (Zoom activado).
+                    </p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Footer Stats -->
+        <div class="grid grid-cols-2 md:grid-cols-5 gap-4 mt-8 mb-12">
+            <div class="glass-panel p-5 rounded-2xl border-l-4 border-orange-600">
+                <p class="text-[9px] uppercase font-black text-slate-500 mb-1">Total Menciones</p>
+                <p id="statTotal" class="text-2xl font-black text-white italic">0</p>
+            </div>
+            <div class="glass-panel p-5 rounded-2xl border-l-4 border-red-600">
+                <p class="text-[9px] uppercase font-black text-slate-500 mb-1">Causas Identificadas</p>
+                <p id="statCausas" class="text-2xl font-black text-white italic">0</p>
+            </div>
+            <div class="glass-panel p-5 rounded-2xl border-l-4 border-green-600">
+                <p class="text-[9px] uppercase font-black text-slate-500 mb-1">Variedad de Flora</p>
+                <p id="statFlora" class="text-2xl font-black text-white italic">0</p>
+            </div>
+            
+            <!-- Acciones Necesarias -->
+            <div onclick="openAnalysis('acciones')" class="glass-panel p-5 rounded-2xl border-l-4 border-amber-400 stat-card">
+                <p class="text-[9px] uppercase font-black text-amber-400 mb-1">Estrategia</p>
+                <p class="text-xl font-black text-white italic uppercase leading-tight">Acciones Necesarias</p>
+            </div>
+
+            <!-- Principales Consecuencias -->
+            <div onclick="openAnalysis('consecuencias')" class="glass-panel p-5 rounded-2xl border-l-4 border-red-500 stat-card">
+                <p class="text-[9px] uppercase font-black text-red-500 mb-1">Impacto</p>
+                <p class="text-xl font-black text-white italic uppercase leading-tight">Principales Consecuencias</p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const causalidadData = [
+            { id: 'int', label: 'Intencional', n: 692, desc: 'Actos deliberados, vandalismo o conflictos por la tenencia de la tierra.' },
+            { id: 'fum', label: 'Fumadores', n: 115, desc: 'Incendios provocados por colillas de cigarro arrojadas en carreteras.' },
+            { id: 'bas', label: 'Basureros', n: 91, desc: 'Acumulación de desechos que generan gases o incendios por vidrios.' },
+            { id: 'que', label: 'Quema', n: 91, desc: 'Actividades de limpieza agrícola que pierden el control operativo.' }
+        ];
+
+        const vegetacionData = [
+            { label: 'Pino', n: 1435, eco: 'Bosque templado de coníferas, alta montaña. Esencial para la captación de agua.' },
+            { label: 'Encino', n: 976, eco: 'Bosque templado deciduo, clima subhúmedo. Alberga una gran biodiversidad animal.' },
+            { label: 'Selva', n: 570, eco: 'Zonas tropicales con alta biodiversidad y humedad. Ecosistemas críticos para el oxígeno.' },
+            { label: 'Caduci-folia', n: 515, eco: 'Vegetación que pierde follaje en época de estiaje, lo que aumenta el material combustible.' },
+            { label: 'Matorral', n: 359, eco: 'Comunidades arbustivas en climas áridos, altamente resistentes a la sequía.' },
+            { label: 'Crasicaule', n: 232, eco: 'Ecosistema de plantas carnosas como cactáceas. Reservas de agua en climas extremos.' },
+            { label: 'Pastizal', n: 154, eco: 'Zonas de gramíneas, presentan una alta velocidad de propagación del fuego.' },
+            { label: 'Desértico', n: 103, eco: 'Matorrales xerófilos de baja densidad de biomasa, recuperación extremadamente lenta.' },
+            { label: 'Microfilo', n: 33, eco: 'Vegetación de hojas pequeñas propia de desiertos, adaptada a la radiación solar intensa.' }
+        ];
+
+        const analysisContent = {
+            acciones: {
+                title: "Acciones Necesarias",
+                theme: "#fbbf24", // Amber
+                items: [
+                    "Implementar brigadas de vigilancia comunitaria y patrullaje en zonas críticas de alta incidencia intencional.",
+                    "Lanzar campañas educativas permanentes sobre el manejo de residuos y peligros de colillas en zonas de tránsito forestal.",
+                    "Establecer calendarios de quemas agrícolas controladas bajo supervisión técnica obligatoria para evitar escapes de fuego."
+                ]
+            },
+            consecuencias: {
+                title: "Principales Consecuencias",
+                theme: "#ef4444", // Red
+                items: [
+                    "Pérdida irreversible de biodiversidad en ecosistemas frágiles como Bosques de Pino y Selvas tropicales.",
+                    "Degradación extrema del suelo, aumentando el riesgo de deslaves y disminuyendo la infiltración de mantos acuíferos.",
+                    "Alteración drástica de la calidad del aire regional y aceleración del cambio climático por liberación masiva de CO2."
+                ]
+            }
+        };
+
+        let cChart, vChart;
+
+        function openAnalysis(key) {
+            const data = analysisContent[key];
+            const modal = document.getElementById('zoomModal');
+            const border = document.getElementById('modalBorder');
+            const content = document.getElementById('modalContent');
+
+            border.style.borderColor = data.theme;
+            border.style.boxShadow = `0 0 50px ${data.theme}44`;
+
+            content.innerHTML = `
+                <div class="flex flex-col items-center">
+                    <h2 class="title-font text-3xl font-black mb-8 uppercase tracking-tighter italic text-center" style="color: ${data.theme}">
+                        ${data.title}
+                    </h2>
+                    <div class="space-y-6 w-full">
+                        ${data.items.map((item, i) => `
+                            <div class="flex gap-4 items-start bg-white/5 p-5 rounded-2xl border border-white/10 hover:bg-white/10 transition-colors">
+                                <span class="font-black text-2xl opacity-30" style="color: ${data.theme}">${i+1}</span>
+                                <p class="text-slate-200 italic leading-relaxed text-lg">${item}</p>
+                            </div>
+                        `).join('')}
+                    </div>
+                    <button onclick="closeZoom()" class="mt-8 px-8 py-3 rounded-full font-black uppercase text-xs tracking-widest border border-white/20 hover:bg-white/10 transition-all">
+                        Cerrar Análisis
+                    </button>
+                </div>
+            `;
+            
+            modal.style.display = 'flex';
+            document.body.style.overflow = 'hidden';
+        }
+
+        function openZoom(type, id) {
+            let item;
+            let themeColor = 'orange';
+            let icon = '';
+
+            if (type === 'causa') {
+                item = causalidadData.find(d => d.id === id);
+                themeColor = 'orange';
+                icon = '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>';
+            } else {
+                item = vegetacionData.find(v => v.label === id);
+                themeColor = 'green';
+                icon = '<path d="M12 2L4.5 20.29l.71.71L12 18l6.79 3 .71-.71z"/>';
+            }
+
+            const modal = document.getElementById('zoomModal');
+            const border = document.getElementById('modalBorder');
+            const content = document.getElementById('modalContent');
+
+            border.style.borderColor = themeColor === 'orange' ? '#ea580c' : '#10b981';
+            border.style.boxShadow = `0 0 50px ${themeColor === 'orange' ? 'rgba(234,88,12,0.3)' : 'rgba(16,185,129,0.3)'}`;
+            
+            const textColor = themeColor === 'orange' ? 'text-orange-500' : 'text-green-500';
+            const bgColor = themeColor === 'orange' ? 'bg-orange-500/20' : 'bg-green-500/20';
+            const labelBg = themeColor === 'orange' ? 'bg-orange-500/10' : 'bg-green-500/10';
+
+            content.innerHTML = `
+                <div class="flex flex-col items-center text-center">
+                    <div class="${bgColor} p-6 rounded-full mb-6">
+                        <svg class="w-16 h-16 ${textColor}" fill="currentColor" viewBox="0 0 24 24">${icon}</svg>
+                    </div>
+                    <h2 class="title-font text-4xl font-black ${textColor} mb-2 uppercase tracking-tighter italic">${item.label}</h2>
+                    <div class="bg-white/5 px-4 py-1 rounded-full mb-8 text-slate-400 font-mono text-sm border border-white/10">
+                        ${item.n} MENCIONES EN BASE DE DATOS
+                    </div>
+                    <p class="text-xl md:text-2xl text-slate-200 leading-relaxed italic font-light">
+                        "${type === 'causa' ? item.desc : item.eco}"
+                    </p>
+                    <div class="mt-12 w-full grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div class="${labelBg} border border-white/5 p-4 rounded-2xl">
+                            <span class="block text-[10px] uppercase font-black text-slate-500 mb-1">Impacto Analizado</span>
+                            <span class="text-lg font-bold text-white uppercase">${item.n > 500 ? 'Magnitud Alta' : 'Magnitud Focalizada'}</span>
+                        </div>
+                        <div class="bg-white/5 border border-white/10 p-4 rounded-2xl">
+                            <span class="block text-[10px] uppercase font-black text-slate-500 mb-1">Categoría Técnica</span>
+                            <span class="text-lg font-bold text-white uppercase italic">${type === 'causa' ? 'Factor Antropogénico' : 'Componente Biótico'}</span>
+                        </div>
+                    </div>
+                </div>
+            `;
+            
+            modal.style.display = 'flex';
+            document.body.style.overflow = 'hidden';
+        }
+
+        function closeZoom() {
+            document.getElementById('zoomModal').style.display = 'none';
+            document.body.style.overflow = 'auto';
+        }
+
+        function initCharts() {
+            Chart.defaults.color = '#94a3b8';
+            Chart.defaults.font.family = 'Inter';
+
+            const ctxC = document.getElementById('causalidadChart').getContext('2d');
+            cChart = new Chart(ctxC, {
+                type: 'bar',
+                data: {
+                    labels: causalidadData.map(d => d.label),
+                    datasets: [{
+                        data: causalidadData.map(d => d.n),
+                        backgroundColor: '#ea580c',
+                        hoverBackgroundColor: '#fb923c',
+                        borderRadius: 6,
+                        barThickness: 24
+                    }]
+                },
+                options: {
+                    indexAxis: 'y',
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        x: { display: false },
+                        y: { grid: { display: false }, ticks: { color: '#f1f5f9', font: { weight: '900' } } }
+                    }
+                }
+            });
+
+            const ctxV = document.getElementById('vegetacionChart').getContext('2d');
+            vChart = new Chart(ctxV, {
+                type: 'bar',
+                data: {
+                    labels: vegetacionData.map(d => d.label),
+                    datasets: [{
+                        label: 'Menciones',
+                        data: vegetacionData.map(d => d.n),
+                        backgroundColor: '#10b981',
+                        hoverBackgroundColor: '#34d399',
+                        borderRadius: 6
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        y: { grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { font: { weight: 'bold' } } },
+                        x: { grid: { display: false }, ticks: { font: { size: 10, weight: 'bold' } } }
+                    },
+                    onClick: (e, elements) => {
+                        if (elements.length > 0) {
+                            const idx = elements[0].index;
+                            const label = vChart.data.labels[idx];
+                            openZoom('vegetacion', label);
+                        }
+                    }
+                }
+            });
+        }
+
+        function updateUI(val) {
+            const minMenciones = parseInt(val);
+            document.getElementById('filterVal').innerText = minMenciones;
+
+            const filteredC = causalidadData.filter(d => d.n >= minMenciones);
+            cChart.data.labels = filteredC.map(d => d.label);
+            cChart.data.datasets[0].data = filteredC.map(d => d.n);
+            cChart.update();
+
+            const filteredV = vegetacionData.filter(d => d.n >= minMenciones);
+            vChart.data.labels = filteredV.map(d => d.label);
+            vChart.data.datasets[0].data = filteredV.map(d => d.n);
+            vChart.update();
+
+            const container = document.getElementById('viñetasContainer');
+            container.innerHTML = '';
+            filteredC.forEach(item => {
+                const div = document.createElement('div');
+                div.className = "bg-white/5 p-4 rounded-xl border border-white/5 hover:border-orange-500/50 hover:bg-orange-500/5 transition-all group cursor-zoom-in";
+                div.onclick = () => openZoom('causa', item.id);
+                div.innerHTML = `
+                    <div class="flex justify-between items-center mb-1">
+                        <span class="text-xs font-black uppercase text-orange-400 italic group-hover:text-orange-500 transition-colors">${item.label}</span>
+                        <span class="text-[10px] font-mono text-slate-500 flex items-center gap-1">
+                             <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
+                             ${item.n}
+                        </span>
+                    </div>
+                    <p class="text-[11px] text-slate-400 italic leading-relaxed line-clamp-2 group-hover:text-slate-200">${item.desc}</p>
+                `;
+                container.appendChild(div);
+            });
+
+            const total = [...filteredC, ...filteredV].reduce((acc, curr) => acc + curr.n, 0);
+            document.getElementById('statTotal').innerText = total.toLocaleString();
+            document.getElementById('statCausas').innerText = filteredC.length;
+            document.getElementById('statFlora').innerText = filteredV.length;
+        }
+
+        document.getElementById('dataFilter').addEventListener('input', (e) => {
+            updateUI(e.target.value);
+        });
+
+        window.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') closeZoom();
+        });
+
+        window.onload = () => {
+            initCharts();
+            updateUI(0);
+        };
+    </script>
+</body>
+</html>
